@@ -18,6 +18,7 @@ import { isVerifiedTaskCaller } from "@/lib/cloud-tasks-oidc";
 import { withAiTokenUsageTracking } from "@/lib/ai-token-usage";
 import { spendUsd, summarizeSpend } from "@/lib/answer-cost";
 import { GuardError, persistAiTokenUsage } from "@/lib/security-guards";
+import { dataOwnerFor } from "@/lib/shared-repositories";
 
 export const maxDuration = 1800;
 
@@ -58,6 +59,9 @@ export async function POST(request: Request) {
       const plan = job.executionPlan;
       let result = await runRepositoryChat({
         ownerUserId: job.ownerUserId,
+        // Found again from the repository, not kept on the job: a repository
+        // no longer shared is not read (shared-repositories.ts).
+        dataOwnerUserId: await dataOwnerFor(job.ownerUserId, typeof plan.projectId === "string" ? plan.projectId : null),
         threadId: typeof plan.threadId === "string" ? plan.threadId : null,
         projectId: typeof plan.projectId === "string" ? plan.projectId : null,
         folderId: typeof plan.folderId === "string" ? plan.folderId : null,

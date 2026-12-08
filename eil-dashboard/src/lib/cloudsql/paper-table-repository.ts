@@ -131,8 +131,13 @@ export async function createTableIn(
   name: string,
   columns: TableColumn[]
 ): Promise<PaperTableRecord> {
-  // The repository must be the caller's: row-level security on workspace_projects hides anyone else's.
-  const project = await client.query(`SELECT 1 FROM public.workspace_projects WHERE id = $1 AND owner_user_id = $2`, [projectId, ownerUserId]);
+  // The repository must be the caller's, or one shared with everyone
+  // (shared-repositories.ts): a reader's table on it is the reader's own.
+  // Row-level security on workspace_projects hides anyone else's.
+  const project = await client.query(
+    `SELECT 1 FROM public.workspace_projects WHERE id = $1 AND (owner_user_id = $2 OR shared_with_all)`,
+    [projectId, ownerUserId]
+  );
   if (project.rows.length === 0) throw new PaperTableError("That repository was not found.", 404);
   const count = await client.query<{ count: string }>(
     `SELECT count(*)::text AS count FROM public.paper_tables WHERE owner_user_id = $1 AND project_id = $2`,

@@ -8,7 +8,7 @@ import CreateEntityModal from "@/components/workspace/CreateEntityModal";
 import AnalysisProfileEditor from "@/components/workspace/AnalysisProfileEditor";
 import { useWorkspaceProfile } from "@/components/workspace/WorkspaceProvider";
 import { createGeneralAnalysisProfile, sanitizeProjectAnalysisProfile } from "@/lib/project-analysis-profile";
-import { BooksIcon, LogoMarkIcon, PencilSquareIcon, PlusIcon, SearchIcon } from "@/components/ui/Icons";
+import { BooksIcon, GlobeIcon, LogoMarkIcon, PencilSquareIcon, PlusIcon, SearchIcon } from "@/components/ui/Icons";
 import ThemeToggle from "@/components/theme/ThemeToggle";
 import WorkspaceProfileMenu from "@/components/workspace/WorkspaceProfileMenu";
 import { repositoryPaperStats } from "@/lib/repository-paper-counts";
@@ -62,6 +62,10 @@ export default function ProjectIndexClient() {
   // Each repository's papers, read once, so the list says what is in each
   // (2026-10-21). Nothing is shown until they are in.
   const [runs, setRuns] = useState<IngestionRunRow[] | null>(null);
+  const sharedProjectKey = allProjects
+    .filter((project) => project.can_edit === false)
+    .map((project) => project.id)
+    .join(",");
   const token = session?.access_token ?? null;
   useEffect(() => {
     if (!token) return;
@@ -70,20 +74,25 @@ export default function ProjectIndexClient() {
     // time), so a large account's counts are not cut short.
     void (async () => {
       const all: IngestionRunRow[] = [];
-      for (let page = 1; page <= 20; page += 1) {
-        const response = await fetch(`/api/workspace/library?includeTrashed=false&limit=500&page=${page}`, {
-          headers: { Authorization: `Bearer ${token}` },
-          signal: controller.signal,
-        });
-        if (!response.ok) return;
-        const payload = (await response.json()) as { runs?: IngestionRunRow[]; pagination?: { hasMore?: boolean } };
-        all.push(...(payload.runs ?? []));
-        if (!payload.pagination?.hasMore) break;
+      // The reader's own papers, then those of each repository shared with
+      // everyone (shared-repositories.ts), which the first list does not hold.
+      const lists = ["", ...sharedProjectKey.split(",").filter(Boolean).map((id) => `&projectId=${encodeURIComponent(id)}`)];
+      for (const scope of lists) {
+        for (let page = 1; page <= 20; page += 1) {
+          const response = await fetch(`/api/workspace/library?includeTrashed=false&limit=500&page=${page}${scope}`, {
+            headers: { Authorization: `Bearer ${token}` },
+            signal: controller.signal,
+          });
+          if (!response.ok) return;
+          const payload = (await response.json()) as { runs?: IngestionRunRow[]; pagination?: { hasMore?: boolean } };
+          all.push(...(payload.runs ?? []));
+          if (!payload.pagination?.hasMore) break;
+        }
       }
       setRuns(all);
     })().catch(() => undefined);
     return () => controller.abort();
-  }, [token]);
+  }, [sharedProjectKey, token]);
   const paperStats = useMemo(
     () => (runs ? repositoryPaperStats(allProjects, runs, new Map(allFolders.map((folder) => [folder.id, folder.project_id]))) : null),
     [allFolders, allProjects, runs]
@@ -302,6 +311,13 @@ export default function ProjectIndexClient() {
                   {open ? (
                     <span className="flex-none rounded-full bg-subtle px-2 py-0.5 text-[11px] font-medium text-body ring-1 ring-inset ring-hairline">Open now</span>
                   ) : null}
+                  {project.shared_with_all ? (
+                    // Shared with every account (shared-repositories.ts); its readers cannot change it.
+                    <span className="inline-flex flex-none items-center gap-1 rounded-full bg-subtle px-2 py-0.5 text-[11px] font-medium text-body ring-1 ring-inset ring-hairline">
+                      <GlobeIcon className="h-3 w-3" aria-hidden />
+                      {project.can_edit === false ? "Shared · read only" : "Shared with everyone"}
+                    </span>
+                  ) : null}
                 </span>
                 {project.description ? (
                   <span className="mt-1.5 line-clamp-2 text-sm leading-6 text-body">{project.description}</span>
@@ -332,6 +348,7 @@ export default function ProjectIndexClient() {
                   ) : null}
                 </span>
               </button>
+              {project.can_edit === false ? null : (
               <button
                 type="button"
                 onClick={() => openRename(project.id, project.name)}
@@ -341,6 +358,7 @@ export default function ProjectIndexClient() {
               >
                 <PencilSquareIcon className="h-4 w-4" />
               </button>
+              )}
             </li>
             );
           })}

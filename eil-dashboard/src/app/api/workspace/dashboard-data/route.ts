@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { resolveRepositoryAccess } from "@/lib/shared-repositories";
 import {
   getAuthenticatedUserFromRequest,
   RequestAuthTimeoutError,
@@ -80,13 +81,16 @@ export async function GET(request: Request) {
     const projectId = searchParams.get("projectId");
     const mode = normalizeMode(searchParams.get("mode"));
 
+    // A shared repository's dashboard is its owner's, cached once for every
+    // reader; only the owner can ask for it to be built afresh (shared-repositories.ts).
+    const access = await resolveRepositoryAccess(user.id, projectId && projectId !== "all" ? projectId : null);
     const data = await withRouteTimeout(
       loadDashboardDataServer(
-        user.id,
+        access.dataOwnerId,
         folderIds,
         projectId && projectId !== "all" ? projectId : null,
         mode,
-        { fresh: searchParams.get("fresh") === "1" }
+        { fresh: access.canEdit && searchParams.get("fresh") === "1" }
       ),
       20000
     );

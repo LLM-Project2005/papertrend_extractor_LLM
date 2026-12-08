@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { dataOwnerFor } from "@/lib/shared-repositories";
 import { z } from "zod";
 import { getAuthenticatedUserFromRequest } from "@/lib/admin-auth";
 import { withAiTokenUsageTracking } from "@/lib/ai-token-usage";
@@ -35,7 +36,8 @@ export async function POST(request: Request) {
   let built;
   try {
     built = await buildInsightsForRequest({
-      ownerUserId: user.id,
+      // A shared repository is read as its owner's (shared-repositories.ts).
+      ownerUserId: await dataOwnerFor(user.id, body.projectId),
       projectId: body.projectId,
       selectedYears: body.selectedYears,
       selectedTracks: body.selectedTracks,

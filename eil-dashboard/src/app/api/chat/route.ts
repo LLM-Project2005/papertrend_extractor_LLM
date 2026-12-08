@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { dataOwnerFor } from "@/lib/shared-repositories";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { getAuthenticatedUserFromRequest } from "@/lib/admin-auth";
@@ -351,6 +352,8 @@ async function normalChat(request: Request, body: ChatRequestBody, ownerUserId: 
   try {
     const repositoryResult = await runRepositoryChat({
       ownerUserId,
+      // A repository shared with everyone is read as its owner's; the chat stays the reader's (shared-repositories.ts).
+      dataOwnerUserId: await dataOwnerFor(ownerUserId, knowledgeScope.projectId),
       threadId: thread.id,
       projectId: knowledgeScope.projectId,
       folderId: knowledgeScope.folderId,

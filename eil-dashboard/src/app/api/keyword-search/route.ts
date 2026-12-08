@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { dataOwnerFor } from "@/lib/shared-repositories";
 import { z } from "zod";
 import { getAuthenticatedUserFromRequest } from "@/lib/admin-auth";
 import { runKeywordSearchFallback } from "@/lib/keyword-search-fallback";
@@ -41,7 +42,11 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Too many searches at once. Wait a moment and try again." }, { status: 429 });
     }
 
-    const fallback = await runKeywordSearchFallback(body, ownerUserId);
+    // A shared repository is searched as its owner's (shared-repositories.ts).
+    const fallback = await runKeywordSearchFallback(
+      body,
+      await dataOwnerFor(ownerUserId, body.projectId && body.projectId !== "all" ? body.projectId : null)
+    );
     return NextResponse.json(fallback);
   } catch (error) {
     if (error instanceof GuardError) {

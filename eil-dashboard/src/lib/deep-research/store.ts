@@ -159,7 +159,10 @@ export async function savePlan(input: {
     if (!sessionId) {
       const inserted = await client.query<{ id: string }>(
         `INSERT INTO public.deep_research_sessions (thread_id, owner_user_id, folder_id, status, prompt, plan_summary)
-         SELECT $1, $2, $3, 'planned', $4, $5
+         -- A folder of a repository shared with everyone is not the reader's to keep (shared-repositories.ts).
+         SELECT $1, $2,
+           CASE WHEN EXISTS (SELECT 1 FROM public.research_folders WHERE id=$3::uuid AND owner_user_id=$2) THEN $3::uuid ELSE NULL END,
+           'planned', $4, $5
          WHERE EXISTS (SELECT 1 FROM public.workspace_threads WHERE id=$1 AND owner_user_id=$2)
          RETURNING id`,
         [input.threadId, input.ownerUserId, input.scope.folderId, input.prompt, input.summary]

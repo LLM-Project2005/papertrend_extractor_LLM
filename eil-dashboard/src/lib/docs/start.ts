@@ -123,14 +123,14 @@ export const startCategory: DocsCategoryBase = {
       title: "Repositories and the Library",
       description:
         "How papers are organized: repositories, the Library, Home, Trash, and everything you can do to a single paper.",
-      tags: ["repository", "library", "trash", "rename", "favorite", "analyze again"],
+      tags: ["repository", "library", "trash", "rename", "favorite", "analyze again", "shared", "EIL"],
       related: ["uploading-papers", "reading-a-paper", "account-and-settings"],
       sections: [
         {
           id: "what-a-repository-is",
           title: "What a repository is",
           body: [
-            "A repository is one collection of papers with its own dashboard and chat. Everything in it is private to your account: no one else can see, search or chat with your papers.",
+            "A repository is one collection of papers with its own dashboard and chat. Everything in a repository you make is private to your account: no one else can see, search or chat with your papers.",
             "Repositories have no folders. Each paper belongs to exactly one repository, and the same PDF cannot be in two repositories (the duplicate check covers the whole account).",
             "The repository you have open is shown at the top left of every workspace page. Home, Dashboard and Chat always work on that repository.",
           ],
@@ -151,6 +151,19 @@ export const startCategory: DocsCategoryBase = {
             title: "Repositories cannot be deleted",
             body: "There is no way to delete or archive a repository, so choose names you are happy to keep. A repository with no papers takes no space in your 50-paper allowance.",
           },
+        },
+        {
+          id: "shared-repositories",
+          title: "Shared repositories",
+          body: [
+            "Some repositories are shared with every account by the Papertrend team, such as **EIL**, which holds the full set of EIL papers. A shared repository appears in your repository list and in the switcher at the top left, marked with a globe and **Shared · read only**.",
+            "Open it like any other repository. Home, Dashboard, Chat, Table and the Library all work on its papers, and you can open, read and download each PDF.",
+            "Only its owner adds, renames, moves or removes papers in it. The shared papers are stored once for everyone, so reading them takes nothing from your 50-paper allowance.",
+          ],
+          bullets: [
+            "Your chats, Tables and favourites about a shared repository are your own; no one else sees them.",
+            "To analyse your own PDFs, make a repository of your own and add them there.",
+          ],
         },
         {
           id: "home",

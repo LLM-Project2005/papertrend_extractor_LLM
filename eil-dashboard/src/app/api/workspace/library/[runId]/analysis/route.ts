@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { runDataOwner } from "@/lib/shared-repositories";
 import { getAuthenticatedUserFromRequest } from "@/lib/admin-auth";
 import { TRACK_COLS, TRACK_NAMES, type TrackKey } from "@/lib/constants";
 import { normalizePaperId, paperIdFromRunId } from "@/lib/paper-id";
@@ -258,18 +259,20 @@ export async function GET(
     const { runId } = await params;
     const useCloudSql = getDatabaseProvider() === "cloud-sql";
     const supabase = useCloudSql ? null : getSupabaseAdmin();
-    const relatedRunIds = await resolveRelatedRunIds(user.id, runId);
+    // A paper of a repository shared with everyone is read as its owner's (shared-repositories.ts).
+    const ownerId = useCloudSql ? await runDataOwner(user.id, runId) : user.id;
+    const relatedRunIds = await resolveRelatedRunIds(ownerId, runId);
 
-    const cloudBase = useCloudSql ? await withCloudSqlOwnerTransaction(user.id, async (client) => {
+    const cloudBase = useCloudSql ? await withCloudSqlOwnerTransaction(ownerId, async (client) => {
       const [runResult, paperResult] = await Promise.all([
-        client.query<Record<string, unknown>>(`SELECT * FROM public.ingestion_runs WHERE owner_user_id=$1 AND id=$2`, [user.id, runId]),
+        client.query<Record<string, unknown>>(`SELECT * FROM public.ingestion_runs WHERE owner_user_id=$1 AND id=$2`, [ownerId, runId]),
         client.query<Record<string, unknown>>(
           `SELECT p.id::text AS paper_id,p.title,p.year,p.folder_id,c.ingestion_run_id,
            c.abstract_claims,c.methods,c.results,c.conclusion,c.raw_text,c.source_filename
            FROM public.paper_content c
            JOIN public.papers p ON p.id=c.paper_id AND p.owner_user_id=$1
            WHERE c.owner_user_id=$1 AND c.ingestion_run_id=ANY($2::uuid[])`,
-          [user.id, relatedRunIds]
+          [ownerId, relatedRunIds]
         ),
       ]);
       return { run: runResult.rows[0] ?? null, papers: paperResult.rows };
@@ -278,7 +281,7 @@ export async function GET(
     const runResult = useCloudSql ? { data: cloudBase?.run ?? null, error: null } : await supabase!
       .from("ingestion_runs")
       .select("*")
-      .eq("owner_user_id", user.id)
+      .eq("owner_user_id", ownerId)
       .eq("id", runId)
       .maybeSingle();
     const { data: run, error: runError } = runResult;
@@ -295,7 +298,7 @@ export async function GET(
       .select(
         "paper_id::text,title,year,abstract_claims,methods,results,conclusion,raw_text,source_filename,ingestion_run_id"
       )
-      .eq("owner_user_id", user.id)
+      .eq("owner_user_id", ownerId)
       .in("ingestion_run_id", relatedRunIds);
     const { data: papers, error: papersError } = papersResult;
 
@@ -330,9 +333,9 @@ export async function GET(
       paperIdFromRunId(String(paper.ingestion_run_id ?? "")) ||
       paperIdFromRunId(runId);
 
-    const cloudDetails = useCloudSql ? await withCloudSqlOwnerTransaction(user.id, async (client) => {
+    const cloudDetails = useCloudSql ? await withCloudSqlOwnerTransaction(ownerId, async (client) => {
       const query = (table: string, columns: string) => client.query<Record<string, unknown>>(
-        `SELECT ${columns} FROM public.${table} WHERE owner_user_id=$1 AND paper_id=$2`, [user.id, paperId]
+        `SELECT ${columns} FROM public.${table} WHERE owner_user_id=$1 AND paper_id=$2`, [ownerId, paperId]
       );
       const [content, keywords, concepts, facets, single, multi] = await Promise.all([
         query("paper_content", "raw_text,abstract_claims,methods,results,conclusion,source_filename,ingestion_run_id"),
@@ -362,53 +365,53 @@ export async function GET(
         .select(
           "raw_text,abstract_claims,methods,results,conclusion,source_filename,ingestion_run_id"
         )
-        .eq("owner_user_id", user.id)
+        .eq("owner_user_id", ownerId)
         .eq("paper_id", paperId)
         .maybeSingle(),
       supabase!
         .from("paper_keywords")
         .select("topic,keyword,keyword_frequency,evidence")
-        .eq("owner_user_id", user.id)
+        .eq("owner_user_id", ownerId)
         .eq("paper_id", paperId),
       supabase!
         .from("paper_keyword_concepts")
         .select(
           "concept_label,matched_terms,related_keywords,total_frequency,first_evidence,evidence_snippets"
         )
-        .eq("owner_user_id", user.id)
+        .eq("owner_user_id", ownerId)
         .eq("paper_id", paperId),
       supabase!
         .from("paper_analysis_facets")
         .select("facet_type,label,evidence")
-        .eq("owner_user_id", user.id)
+        .eq("owner_user_id", ownerId)
         .eq("paper_id", paperId),
       supabase!
         .from("paper_tracks_single")
         .select("el,eli,lae,other")
-        .eq("owner_user_id", user.id)
+        .eq("owner_user_id", ownerId)
         .eq("paper_id", paperId)
         .maybeSingle(),
       supabase!
         .from("paper_tracks_multi")
         .select("el,eli,lae,other")
-        .eq("owner_user_id", user.id)
+        .eq("owner_user_id", ownerId)
         .eq("paper_id", paperId)
         .maybeSingle(),
       supabase!
         .from("trends_flat")
         .select("topic,keyword,keyword_frequency,evidence")
-        .eq("owner_user_id", user.id)
+        .eq("owner_user_id", ownerId)
         .eq("paper_id", paperId),
       supabase!
         .from("tracks_single_flat")
         .select("el,eli,lae,other")
-        .eq("owner_user_id", user.id)
+        .eq("owner_user_id", ownerId)
         .eq("paper_id", paperId)
         .maybeSingle(),
       supabase!
         .from("tracks_multi_flat")
         .select("el,eli,lae,other")
-        .eq("owner_user_id", user.id)
+        .eq("owner_user_id", ownerId)
         .eq("paper_id", paperId)
         .maybeSingle(),
     ]);
@@ -618,7 +621,7 @@ export async function GET(
     }
 
     const classification = useCloudSql
-      ? await withCloudSqlOwnerTransaction(user.id, async (client) => {
+      ? await withCloudSqlOwnerTransaction(ownerId, async (client) => {
           const projectResult = await client.query<Record<string, unknown>>(
             `SELECT project.analysis_profile,project.analysis_profile_hash,project.analysis_profile_updated_at
              FROM public.papers paper
@@ -628,7 +631,7 @@ export async function GET(
                ON project.id=folder.project_id AND project.owner_user_id=$1
              WHERE paper.id=$2 AND paper.owner_user_id=$1
              LIMIT 1`,
-            [user.id, paperId]
+            [ownerId, paperId]
           );
           const currentProjectProfile = projectResult.rows[0] ?? {};
           const currentProfileHash = String(currentProjectProfile.analysis_profile_hash ?? "");
@@ -658,7 +661,7 @@ export async function GET(
              ORDER BY CASE WHEN a.profile_hash=p.analysis_profile_hash THEN 0 ELSE 1 END,
                       CASE a.assignment_type WHEN 'single' THEN 0 ELSE 1 END,
                       a.classified_at DESC NULLS LAST,a.position`,
-            [user.id, paperId]
+            [ownerId, paperId]
           );
           const rows = result.rows;
           const primary = rows.find((row) => row.assignment_type === "single") ?? null;
@@ -703,20 +706,20 @@ export async function GET(
     // research type, the paper's own keyword list, and any stage that fell
     // back to a weaker result.
     const extracted = useCloudSql
-      ? await withCloudSqlOwnerTransaction(user.id, async (client) => {
+      ? await withCloudSqlOwnerTransaction(ownerId, async (client) => {
           const [yearRows, typologyRows, authorRows] = await Promise.all([
             client.query<Record<string, unknown>>(
               `SELECT year_source, year_confidence, year_evidence FROM public.papers WHERE owner_user_id=$1 AND id=$2`,
-              [user.id, paperId]
+              [ownerId, paperId]
             ),
             client.query<Record<string, unknown>>(
               `SELECT primary_group_name, secondary_group_name, stated_purpose, verdict
                FROM public.paper_research_typologies WHERE owner_user_id=$1 AND paper_id=$2`,
-              [user.id, paperId]
+              [ownerId, paperId]
             ),
             client.query<Record<string, unknown>>(
               `SELECT keyword FROM public.paper_author_keywords WHERE owner_user_id=$1 AND paper_id=$2 ORDER BY position`,
-              [user.id, paperId]
+              [ownerId, paperId]
             ),
           ]);
           return buildExtractedDetails(

@@ -1,11 +1,36 @@
 import { NextResponse } from "next/server";
 import { getAuthenticatedUserFromRequest } from "@/lib/admin-auth";
 import { getWorkspaceRepository } from "@/lib/workspace-repository";
+import { listSharedRepositories, sharedRepositoryForReader } from "@/lib/shared-repositories";
 import { createGeneralAnalysisProfile, sanitizeProjectAnalysisProfile } from "@/lib/project-analysis-profile";
 import { getDatabaseProvider, projectAnalysisProfilesEnabled } from "@/lib/server-env";
 import type { ProjectAnalysisProfile } from "@/types/workspace";
 
 export const runtime = "nodejs";
+
+/**
+ * Repositories other accounts share with everyone (shared-repositories.ts),
+ * listed with the reader's own. Organizations are internal, so a shared
+ * repository is listed under the reader's first one; an account with none yet
+ * gets its first, so a brand-new account opens on the shared papers.
+ */
+async function sharedForReader(viewerId: string, organizationId: string | null) {
+  let shared;
+  try {
+    shared = (await listSharedRepositories()).filter((repository) => repository.ownerUserId !== viewerId);
+  } catch (error) {
+    // The reader's own repositories still load.
+    console.error("[repository] shared list failed", { message: error instanceof Error ? error.message : String(error) });
+    return [];
+  }
+  if (shared.length === 0) return [];
+  const repository = getWorkspaceRepository();
+  const home =
+    (await repository.listOrganizations(viewerId))[0] ??
+    (await repository.ensureOrganization(viewerId, "Personal repositories", "personal"));
+  if (organizationId && organizationId !== home.id) return [];
+  return shared.map((item) => sharedRepositoryForReader(item, home.id));
+}
 
 export async function GET(request: Request) {
   const user = await getAuthenticatedUserFromRequest(request);
@@ -17,7 +42,11 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const organizationId = searchParams.get("organizationId");
 
-    const projects = await getWorkspaceRepository().listProjects(user.id, organizationId);
+    const own = await getWorkspaceRepository().listProjects(user.id, organizationId);
+    const projects = [
+      ...own.map((project) => ({ ...project, can_edit: true })),
+      ...(await sharedForReader(user.id, organizationId)),
+    ];
     return NextResponse.json({ projects });
   } catch (error) {
     return NextResponse.json(

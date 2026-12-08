@@ -359,7 +359,12 @@ export default function AdminImportClient() {
     refreshFolders,
     startAnalysisSession,
   } = useWorkspaceProfile();
-  const [runs, setRuns] = useState<IngestionRunRow[]>([]);
+  const [ownRuns, setRuns] = useState<IngestionRunRow[]>([]);
+  // Papers of repositories shared with every account (shared-repositories.ts),
+  // read once rather than on the 15-second poll: nothing of the reader's is
+  // being analysed in them.
+  const [sharedRuns, setSharedRuns] = useState<IngestionRunRow[]>([]);
+  const runs = useMemo(() => (sharedRuns.length > 0 ? [...ownRuns, ...sharedRuns] : ownRuns), [ownRuns, sharedRuns]);
   // Whether the list has arrived at least once, so a link to a paper that is
   // not in it can be given up on instead of waited for.
   const [runsLoaded, setRunsLoaded] = useState(false);
@@ -455,6 +460,13 @@ export default function AdminImportClient() {
     () => allProjects.find((project) => project.id === libraryProjectId) ?? null,
     [allProjects, libraryProjectId]
   );
+  // Repositories shared with everyone by someone else (shared-repositories.ts):
+  // their papers open, download and cite, and nothing in them changes.
+  const readOnlyProjectIds = useMemo(
+    () => new Set(allProjects.filter((project) => project.can_edit === false).map((project) => project.id)),
+    [allProjects]
+  );
+  const libraryReadOnly = libraryProject?.can_edit === false;
   // The tab names the repository open here, which need not be the app's current one.
   useTabTitleRepository(showTrash ? null : libraryProject?.name);
 
@@ -523,6 +535,35 @@ export default function AdminImportClient() {
     void loadRuns();
   }, [requestHeaders, session?.access_token, showTrash]);
 
+  const sharedProjectKey = allProjects
+    .filter((project) => project.can_edit === false)
+    .map((project) => project.id)
+    .join(",");
+  useEffect(() => {
+    if (!session?.access_token || !sharedProjectKey) {
+      setSharedRuns([]);
+      return;
+    }
+    const controller = new AbortController();
+    void (async () => {
+      const all: IngestionRunRow[] = [];
+      for (const projectId of sharedProjectKey.split(",")) {
+        for (let page = 1; page <= 10; page += 1) {
+          const response = await fetch(
+            `/api/workspace/library?includeTrashed=false&limit=500&page=${page}&projectId=${encodeURIComponent(projectId)}`,
+            { headers: requestHeaders, signal: controller.signal }
+          );
+          if (!response.ok) break;
+          const payload = (await response.json()) as { runs?: IngestionRunRow[]; pagination?: { hasMore?: boolean } };
+          all.push(...(payload.runs ?? []));
+          if (!payload.pagination?.hasMore) break;
+        }
+      }
+      setSharedRuns(all);
+    })().catch(() => undefined);
+    return () => controller.abort();
+  }, [requestHeaders, session?.access_token, sharedProjectKey]);
+
   useEffect(() => {
     if (!session?.access_token) {
       return;
@@ -540,6 +581,7 @@ export default function AdminImportClient() {
       autoOpenedUploadActionRef.current ||
       searchParams.get("action") !== "upload" ||
       !currentProject?.id ||
+      currentProject.can_edit === false ||
       !session?.access_token
     ) {
       return;
@@ -550,7 +592,7 @@ export default function AdminImportClient() {
     autoOpenedUploadActionRef.current = true;
     setLibraryProjectId(currentProject.id);
     setShowUploadModal(true);
-  }, [currentProject?.id, searchParams, session?.access_token]);
+  }, [currentProject?.can_edit, currentProject?.id, searchParams, session?.access_token]);
 
   useEffect(() => {
     if (!toolbarPopover && !itemMenuState) return;
@@ -904,6 +946,12 @@ export default function AdminImportClient() {
   function projectIdOfRun(run: IngestionRunRow): string | null {
     const payloadProjectId = typeof run.input_payload?.project_id === "string" ? run.input_payload.project_id : null;
     return run.folder_id ? folderById.get(run.folder_id)?.project_id ?? payloadProjectId : payloadProjectId;
+  }
+
+  /** A paper of someone else's repository shared with everyone: it can be read, not changed. */
+  function isReadOnlyRun(run: IngestionRunRow): boolean {
+    const projectId = projectIdOfRun(run);
+    return Boolean(projectId && readOnlyProjectIds.has(projectId));
   }
 
   async function handleReanalyze(selection: { runIds: string[] } | { projectId: string }, paperCount: number) {
@@ -1519,6 +1567,7 @@ export default function AdminImportClient() {
     const menuItem = itemMenuState.item;
 
     if (!activeMenuRun) return null;
+    const menuReadOnly = isReadOnlyRun(activeMenuRun);
 
     return (
       <div
@@ -1623,6 +1672,7 @@ export default function AdminImportClient() {
         >
           Download PDF
         </button>
+        {menuReadOnly ? null : (<>
         <button
           type="button"
           onClick={async () => {
@@ -1706,6 +1756,7 @@ export default function AdminImportClient() {
             Try again
           </button>
         ) : null}
+        </>)}
         <button
           type="button"
           onClick={() => {
@@ -1716,7 +1767,7 @@ export default function AdminImportClient() {
         >
           File information
         </button>
-        {activeMenuRun.trashed_at ? (
+        {menuReadOnly ? null : activeMenuRun.trashed_at ? (
           <button
             type="button"
             onClick={async () => {
@@ -1737,7 +1788,7 @@ export default function AdminImportClient() {
             Restore to repository
           </button>
         ) : null}
-        {activeMenuRun.trashed_at ? (
+        {menuReadOnly ? null : activeMenuRun.trashed_at ? (
           <button
             type="button"
             onClick={() => {
@@ -1773,6 +1824,8 @@ export default function AdminImportClient() {
 
   /** The star: the one way to favourite a paper, the size and shape of the buttons beside it. */
   function favoriteButton(item: LibraryEntry) {
+    // A shared repository's papers are not the reader's to star.
+    if (isReadOnlyRun(item.run)) return null;
     return (
       <button
         type="button"
@@ -1877,13 +1930,17 @@ export default function AdminImportClient() {
           </div>
 
           <div className="grid w-full max-w-2xl grid-cols-2 gap-3 sm:flex sm:items-center sm:justify-end">
+            {/* A repository shared with everyone takes no new papers from its readers. */}
+            {libraryReadOnly ? null : (
             <button
               type="button"
               onClick={(event) => {
                 if (!libraryProject) {
                   // From the list of repositories, "New" adds papers to the one
                   // the workspace is on, and opens it so they are seen arriving.
-                  if (currentProject?.id) {
+                  if (currentProject?.can_edit === false) {
+                    setMessage(`${currentProject.name} is shared with everyone to read. Open one of your own repositories to add papers.`);
+                  } else if (currentProject?.id) {
                     setLibraryProjectId(currentProject.id);
                     setShowUploadModal(true);
                   } else {
@@ -1899,6 +1956,7 @@ export default function AdminImportClient() {
               <PlusIcon className="h-4 w-4" />
               <span>New</span>
             </button>
+            )}
 
             <button
               type="button"
@@ -2184,6 +2242,12 @@ export default function AdminImportClient() {
                   <p className="mt-5 text-lg font-medium text-ink">
                     No papers in this repository yet
                   </p>
+                  {libraryReadOnly ? (
+                    <p className="mt-2 text-sm text-mute">
+                      This repository is shared with everyone; its owner adds the papers.
+                    </p>
+                  ) : (
+                    <>
                   <p className="mt-2 text-sm text-mute">
                     Add PDFs and each one is analyzed for its topics, methods and research area.
                   </p>
@@ -2196,6 +2260,8 @@ export default function AdminImportClient() {
                     <UploadIcon className="h-4 w-4" />
                     <span>Add papers</span>
                   </button>
+                    </>
+                  )}
                 </>
               ) : (
                 <>
@@ -2562,7 +2628,8 @@ export default function AdminImportClient() {
       {/* Inside a repository, not on the list of them or in Trash. */}
       <PdfDropTarget
         repositoryName={showTrash ? null : libraryProject?.name}
-        disabled={showUploadModal}
+        // Nothing drops into a repository shared with everyone by someone else.
+        disabled={showUploadModal || libraryReadOnly || (!libraryProject && currentProject?.can_edit === false)}
         onFiles={(files) => {
           setDroppedFiles(files);
           setShowUploadModal(true);

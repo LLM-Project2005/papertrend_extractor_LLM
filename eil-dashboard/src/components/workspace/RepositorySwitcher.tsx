@@ -16,7 +16,7 @@ import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { menuItemClass, menuLabelClass } from "@/components/ui/controls";
-import { CheckIcon, ChevronDownIcon, SearchIcon, StackIcon } from "@/components/ui/Icons";
+import { CheckIcon, ChevronDownIcon, GlobeIcon, SearchIcon, StackIcon } from "@/components/ui/Icons";
 import { useWorkspaceProfile } from "@/components/workspace/WorkspaceProvider";
 import type { WorkspaceOrganizationRow, WorkspaceProjectRow } from "@/types/database";
 
@@ -44,7 +44,7 @@ export function switchTarget(pathname: string, search: string): string {
 }
 
 export interface RepositoryMenuProps {
-  projects: Array<Pick<WorkspaceProjectRow, "id" | "name" | "organization_id">>;
+  projects: Array<Pick<WorkspaceProjectRow, "id" | "name" | "organization_id" | "shared_with_all">>;
   organizations?: Array<Pick<WorkspaceOrganizationRow, "id" | "name">>;
   currentId: string | null;
   currentName: string;
@@ -201,8 +201,17 @@ export function RepositoryMenu({ projects, organizations = [], currentId, curren
                           onClick={() => choose(project.id)}
                           className={menuItemClass(current, "justify-between")}
                         >
-                          <span className="min-w-0 truncate" title={project.name}>
-                            {project.name}
+                          <span className="flex min-w-0 items-center gap-1.5">
+                            <span className="min-w-0 truncate" title={project.name}>
+                              {project.name}
+                            </span>
+                            {project.shared_with_all ? (
+                              // Shared with every account (shared-repositories.ts).
+                              <span className="flex-none text-mute" title="Shared with everyone">
+                                <GlobeIcon className="h-3.5 w-3.5" aria-hidden />
+                                <span className="sr-only"> (shared with everyone)</span>
+                              </span>
+                            ) : null}
                           </span>
                           {current ? <CheckIcon className="h-4 w-4 flex-none" aria-hidden /> : null}
                         </button>

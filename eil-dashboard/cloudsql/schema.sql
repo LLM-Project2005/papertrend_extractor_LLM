@@ -1750,3 +1750,13 @@ CREATE POLICY papertrend_owner_access ON public.paper_tables
 ALTER TABLE paper_category_assignments ALTER COLUMN created_at SET NOT NULL;
 ALTER TABLE paper_category_definitions ALTER COLUMN created_at SET NOT NULL;
 ALTER TABLE paper_retrieval_documents ALTER COLUMN project_id SET NOT NULL;
+
+-- From 20261209_shared_repositories.sql: a repository its owner, an admin,
+-- shares with every account (read-only for everyone else).
+ALTER TABLE public.workspace_projects
+  ADD COLUMN IF NOT EXISTS shared_with_all BOOLEAN NOT NULL DEFAULT false;
+CREATE INDEX IF NOT EXISTS idx_workspace_projects_shared
+  ON public.workspace_projects(id) WHERE shared_with_all;
+DROP POLICY IF EXISTS papertrend_shared_read ON public.workspace_projects;
+CREATE POLICY papertrend_shared_read ON public.workspace_projects
+  FOR SELECT USING (shared_with_all);
