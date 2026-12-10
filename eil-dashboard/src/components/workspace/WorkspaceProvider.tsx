@@ -68,6 +68,12 @@ interface WorkspaceContextValue {
   allFolders: ResearchFolderRow[];
   currentOrganization: WorkspaceOrganizationRow | null;
   currentProject: WorkspaceProjectRow | null;
+  /**
+   * The open repository is someone else's, shared with every account
+   * (shared-repositories.ts): its papers can be read and asked about, not
+   * changed. Upload, rename, move, delete and category edits are hidden.
+   */
+  currentProjectReadOnly: boolean;
   selectedOrganizationId: string | null;
   selectedProjectId: string | null;
   selectedFolderId: string;
@@ -1054,6 +1060,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       allFolders,
       currentOrganization,
       currentProject,
+      currentProjectReadOnly: currentProject?.can_edit === false,
       selectedOrganizationId: selectedOrganizationIdState,
       selectedProjectId: selectedProjectIdState,
       selectedFolderId,

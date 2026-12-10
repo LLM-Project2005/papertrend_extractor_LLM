@@ -1262,7 +1262,8 @@ export default function DashboardClient({
           </TabPanel>
         </section>
       </div>
-      <PdfDropTarget repositoryName={currentProject?.name} disabled={Boolean(droppedFiles)} onFiles={setDroppedFiles} />
+      {/* Nothing drops into a repository shared with everyone by someone else. */}
+      <PdfDropTarget repositoryName={currentProject?.name} disabled={Boolean(droppedFiles) || currentProject?.can_edit === false} onFiles={setDroppedFiles} />
       <AnalyzeFlowModal
         open={Boolean(droppedFiles)}
         onClose={() => setDroppedFiles(null)}

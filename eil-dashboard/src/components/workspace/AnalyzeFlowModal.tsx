@@ -468,6 +468,44 @@ export default function AnalyzeFlowModal({
   const panelClass =
     "flex max-h-[calc(100dvh-1.5rem)] w-[min(36rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-xl border border-hairline bg-surface shadow-overlay sm:max-h-[calc(100dvh-3rem)]";
 
+  if (targetProject?.can_edit === false && !queuedSummary) {
+    // Someone else's repository shared with everyone takes no papers from its
+    // readers (shared-repositories.ts); every way into this dialog meets this.
+    return (
+      <Modal onClose={handleClose}>
+        <div className={panelClass}>
+          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-6 sm:px-6">
+            <div className="flex items-start justify-between gap-4">
+              <h2 className="pt-1.5 text-xl font-semibold text-ink">{targetProject.name} is shared to read</h2>
+              <button type="button" onClick={handleClose} className={iconButtonClass("lg")} aria-label="Close">
+                <CloseIcon className="h-4 w-4" />
+              </button>
+            </div>
+            <p className="mt-2 text-sm leading-6 text-body">
+              Everyone can read and ask about its papers, and only its owner adds them. To analyse your own PDFs, open
+              one of your repositories, or make one, and add them there.
+            </p>
+            <div className="mt-5 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  handleClose();
+                  router.push("/workspaces");
+                }}
+                className={buttonClass("primary", "md")}
+              >
+                Go to my repositories
+              </button>
+              <button type="button" onClick={handleClose} className={buttonClass("secondary", "md")}>
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      </Modal>
+    );
+  }
+
   if (queuedSummary) {
     const { count, firstName, failedCount, warning, skipped: skippedFiles } = queuedSummary;
     return (

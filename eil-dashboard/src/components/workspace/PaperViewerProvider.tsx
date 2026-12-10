@@ -70,7 +70,7 @@ export function PaperViewerProvider({ children }: { children: ReactNode }) {
   const { session, user } = useAuth();
   const token = session?.access_token ?? null;
   // Home's "Continue where you left off" lists the papers opened here.
-  const { allFolders } = useWorkspaceProfile();
+  const { allFolders, allProjects } = useWorkspaceProfile();
   const recentContextRef = useRef({ userId: user?.id ?? null, allFolders });
   recentContextRef.current = { userId: user?.id ?? null, allFolders };
   const pathname = usePathname() ?? "";
@@ -312,6 +312,8 @@ export function PaperViewerProvider({ children }: { children: ReactNode }) {
   }
 
   const fileName = run ? run.display_name || run.source_filename || run.id : "";
+  const openProjectId = run ? runProjectId(run, new Map(allFolders.map((folder) => [folder.id, folder.project_id]))) : null;
+  const readOnlyPaper = Boolean(openProjectId && allProjects.some((project) => project.id === openProjectId && project.can_edit === false));
 
   async function submitRename(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -407,16 +409,18 @@ export function PaperViewerProvider({ children }: { children: ReactNode }) {
             const base = sanitizeFilenamePart(detail.title || getRunDisplayTitle(run, run.id));
             triggerTextDownload(`${base || "analysis-report"} - pipeline-analysis.md`, buildAnalysisMarkdown(run, detail), "text/markdown;charset=utf-8");
           }}
-          onToggleFavorite={async () => {
+          // A paper of someone else's repository shared with everyone is read,
+          // not starred, renamed or corrected (shared-repositories.ts).
+          onToggleFavorite={readOnlyPaper ? undefined : async () => {
             const payload = await patchRun({ action: "favorite", value: !run.is_favorite });
             if (payload?.run) setRun(payload.run);
           }}
-          onRename={async () => {
+          onRename={readOnlyPaper ? undefined : async () => {
             setRenameDraft(fileName);
             setRenameError(null);
             setRenaming(true);
           }}
-          onCorrect={async (correction) => {
+          onCorrect={readOnlyPaper ? undefined : async (correction) => {
             const payload = await patchRun({ action: "correct", ...correction });
             const paper = payload?.paper;
             if (!paper) throw new Error("The correction could not be saved.");

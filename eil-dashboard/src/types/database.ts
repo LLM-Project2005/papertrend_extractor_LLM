@@ -135,6 +135,10 @@ export interface WorkspaceProjectRow {
   analysis_profile_updated_at?: string | null;
   created_at?: string;
   updated_at?: string;
+  /** Shared with every account by its owner, an admin (cloudsql/20261209_shared_repositories.sql). */
+  shared_with_all?: boolean;
+  /** Sent to the reader: false for someone else's shared repository, which they can read but not change. */
+  can_edit?: boolean;
 }
 
 export interface ProjectReclassificationJobRow {

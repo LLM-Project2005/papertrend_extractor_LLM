@@ -18,6 +18,7 @@ import { finalizeReport } from "@/lib/deep-research/finalize";
 import { callTool } from "@/lib/deep-research/model";
 import { dedupeStudies, studyOf, type StudyPaper } from "@/lib/deep-research/plan";
 import { asksAboutEarlierWork, checkRecord, readingText, readMessages, readSummary, readTool } from "@/lib/deep-research/read";
+import { dataOwnerFor } from "@/lib/shared-repositories";
 import {
   claimSession,
   completeSession,
@@ -88,6 +89,8 @@ async function contextFor(ownerUserId: string, scope: ResearchScope, question: s
   };
   return loadRepositoryContext({
     ownerUserId,
+    // A repository shared with everyone is read as its owner's (shared-repositories.ts).
+    dataOwnerUserId: await dataOwnerFor(ownerUserId, scope.projectId),
     projectId: scope.projectId,
     folderId: scope.folderId,
     selectedRunIds: scope.runIds,

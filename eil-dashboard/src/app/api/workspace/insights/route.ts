@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { resolveRepositoryAccess } from "@/lib/shared-repositories";
 import { z } from "zod";
 import { getAuthenticatedUserFromRequest } from "@/lib/admin-auth";
 import { withAiTokenUsageTracking } from "@/lib/ai-token-usage";
@@ -64,15 +65,20 @@ export async function POST(request: Request) {
   if (!parsed.success) return NextResponse.json({ error: "Malformed insights request." }, { status: 400 });
   const body = parsed.data;
 
+  // A shared repository is read, and its write-up kept, as its owner's, so
+  // every reader shares one; the reader's own budget pays for a write-up
+  // (shared-repositories.ts).
+  const access = await resolveRepositoryAccess(user.id, body.projectId);
+  const dataOwnerId = access.dataOwnerId;
   let built;
   try {
     built = await buildInsightsForRequest({
-      ownerUserId: user.id,
+      ownerUserId: dataOwnerId,
       projectId: body.projectId,
       selectedYears: body.selectedYears,
       selectedTracks: body.selectedTracks,
       searchQuery: body.searchQuery,
-      fresh: body.fresh,
+      fresh: access.canEdit ? body.fresh : false,
     });
   } catch (error) {
     console.error("insights_build_failed", { message: error instanceof Error ? error.message : "unknown_error" });
@@ -81,7 +87,7 @@ export async function POST(request: Request) {
   const { report } = built;
   // The papers' titles, so a chart that draws each paper as a square can name it (docs/38).
   const titles = built.corpus.papers.length <= TITLES_MAX ? Object.fromEntries(built.corpus.papers.map((paper) => [String(paper.id), paper.title])) : undefined;
-  const cached = body.refresh ? null : await readCachedPlan(user.id, built, body.projectId).catch(() => null);
+  const cached = body.refresh ? null : await readCachedPlan(dataOwnerId, built, body.projectId).catch(() => null);
   const respond = (plan: InsightPlan, extra: Record<string, unknown> = {}) =>
     NextResponse.json({ report, plan, titles, cached: plan === cached && Boolean(cached), ...extra }, { headers: { "Cache-Control": "no-store" } });
 
@@ -132,7 +138,7 @@ export async function POST(request: Request) {
     });
   }
   if (shownPlan.source === "model") {
-    await writeCachedPlan(user.id, built, body.projectId, shownPlan).catch((error) => {
+    await writeCachedPlan(dataOwnerId, built, body.projectId, shownPlan).catch((error) => {
       console.warn("insights_cache_write_failed", { message: error instanceof Error ? error.message : "unknown_error" });
     });
     return respond(shownPlan);

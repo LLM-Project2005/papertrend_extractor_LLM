@@ -28,6 +28,7 @@ import {
   startSession,
 } from "@/lib/deep-research/store";
 import { enqueueResearchRun, researchQueue } from "@/lib/deep-research/tasks";
+import { dataOwnerFor } from "@/lib/shared-repositories";
 import { CHAT_MODEL, isCurrentEngine, sessionWriterModel, type ResearchPlan } from "@/lib/deep-research/types";
 
 export interface ResearchRequest {
@@ -137,6 +138,8 @@ export async function planResearch(body: ResearchRequest, ownerUserId: string): 
 
   const context = await loadRepositoryContext({
     ownerUserId,
+    // A repository shared with everyone is read as its owner's (shared-repositories.ts).
+    dataOwnerUserId: await dataOwnerFor(ownerUserId, knowledgeScope.projectId),
     projectId: knowledgeScope.projectId ?? null,
     folderId: knowledgeScope.folderId ?? null,
     selectedRunIds: knowledgeScope.runIds ?? [],

@@ -42,8 +42,9 @@ type Props = {
   onOpenInNewTab: () => Promise<void>;
   onDownload: () => Promise<void>;
   onDownloadReport: () => Promise<void>;
-  onToggleFavorite: () => Promise<void>;
-  onRename: () => Promise<void>;
+  /** Left out for a paper of a repository shared with everyone: not the reader's to star or rename. */
+  onToggleFavorite?: () => Promise<void>;
+  onRename?: () => Promise<void>;
   onOpenDashboard: () => void;
   /** Save a corrected title or year; kept when the paper is analysed again. */
   onCorrect?: (correction: { title?: string; year?: string }) => Promise<void>;
@@ -1022,6 +1023,7 @@ export function PaperExplorerPanel({
               <DownloadIcon className="h-4 w-4" />
               <span>Download PDF</span>
             </button>
+            {onToggleFavorite ? (
             <button
               type="button"
               onClick={onToggleFavorite}
@@ -1030,6 +1032,8 @@ export function PaperExplorerPanel({
               <StarIcon className="h-4 w-4" weight={run.is_favorite ? "fill" : "regular"} />
               <span>{run.is_favorite ? "Favorited" : "Favorite"}</span>
             </button>
+            ) : null}
+            {onRename ? (
             <button
               type="button"
               onClick={onRename}
@@ -1038,6 +1042,7 @@ export function PaperExplorerPanel({
               <PencilSquareIcon className="h-4 w-4" />
               <span>Rename</span>
             </button>
+            ) : null}
             <button
               type="button"
               onClick={onOpenDashboard}

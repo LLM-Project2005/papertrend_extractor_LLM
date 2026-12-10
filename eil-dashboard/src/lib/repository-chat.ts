@@ -139,6 +139,7 @@ export interface RepositoryRunStats {
 }
 
 export interface RepositoryContext {
+  /** Whose papers these are: the reader's, or a shared repository's owner (shared-repositories.ts). Read with, never written as the reader. */
   ownerUserId: string;
   projectId: string | null;
   folderId: string | null;
@@ -323,7 +324,14 @@ export function writingBudget<T extends { maxTokens: number; reasoningEffort?: "
 }
 
 export interface RepositoryChatInput {
+  /** The reader: their chat, usage and limits. */
   ownerUserId: string;
+  /**
+   * Whose papers are read, when not the reader's: a repository shared with
+   * everyone (shared-repositories.ts). Set only by the server, from the
+   * repository asked about; never from a request body.
+   */
+  dataOwnerUserId?: string;
   threadId?: string | null;
   projectId?: string | null;
   folderId?: string | null;
@@ -1271,15 +1279,16 @@ export async function loadRepositoryContext(input: RepositoryChatInput): Promise
   const startedAt = performance.now();
   const knowledgeScope = normalizeKnowledgeScope(input);
   const selectedRunIds = normalizedIdList(knowledgeScope.runIds ?? input.selectedRunIds);
+  const dataOwnerUserId = input.dataOwnerUserId ?? input.ownerUserId;
   const loaded = getDatabaseProvider() === "cloud-sql"
-    ? await loadCloudSqlRows({ ...input, knowledgeScope })
+    ? await loadCloudSqlRows({ ...input, ownerUserId: dataOwnerUserId, knowledgeScope })
     : await loadSupabaseRows({ ...input, knowledgeScope });
   const rowsAt = performance.now();
   const papers = loaded.papers.map(paperFromRow);
   addKeywordRows(papers, loaded.keywords);
-  const cached = await loadTermIndexes(input.ownerUserId, papers.map((paper) => paper.paperId));
+  const cached = await loadTermIndexes(dataOwnerUserId, papers.map((paper) => paper.paperId));
   const stale = applyCachedIndexes(papers, cached);
-  if (stale.length > 0) await saveTermIndexes(input.ownerUserId, stale);
+  if (stale.length > 0) await saveTermIndexes(dataOwnerUserId, stale);
   // Where a question's repository load goes (docs/32, 3.1).
   console.info("chat_repository_load", JSON.stringify({
     papers: papers.length,
@@ -1298,7 +1307,7 @@ export async function loadRepositoryContext(input: RepositoryChatInput): Promise
       .join("|")}|runs:${JSON.stringify(loaded.runStats)}`
   );
   const context: RepositoryContext = {
-    ownerUserId: input.ownerUserId,
+    ownerUserId: dataOwnerUserId,
     projectId: knowledgeScope.projectId ?? null,
     folderId: knowledgeScope.folderId ?? null,
     selectedRunIds,

@@ -1,4 +1,5 @@
 import { loadRepositoryContext, oneCopyEach, type RepositoryPaper } from "@/lib/repository-chat";
+import { dataOwnerFor } from "@/lib/shared-repositories";
 import { tableStudies, type LeftOut, type LeftOutRow, type TableRow } from "@/lib/paper-table";
 
 function rowOf(paper: RepositoryPaper): TableRow {
@@ -17,7 +18,8 @@ export async function tablePapers(
   projectId: string,
   leftOut: LeftOut = {}
 ): Promise<{ rows: TableRow[]; papers: RepositoryPaper[]; more: number; leftOutRows: LeftOutRow[] }> {
-  const context = await loadRepositoryContext({ ownerUserId, projectId, prompt: "" });
+  // A table on a repository shared with everyone reads its owner's papers (shared-repositories.ts).
+  const context = await loadRepositoryContext({ ownerUserId, dataOwnerUserId: await dataOwnerFor(ownerUserId, projectId), projectId, prompt: "" });
   const studies = oneCopyEach(context.papers);
   const kept = studies.filter((paper) => !leftOut[paper.paperId]);
   const papers = tableStudies(kept);

@@ -8,6 +8,7 @@ import { downloadFileName } from "@/lib/storage-path";
 import { cloudSqlAnalysisJobRepository } from "@/lib/cloudsql/analysis-job-repository";
 import { paperIdFromRunId } from "@/lib/paper-id";
 import { validatePaperCorrection } from "@/lib/reanalysis";
+import { runDataOwner } from "@/lib/shared-repositories";
 
 export const runtime = "nodejs";
 
@@ -185,7 +186,8 @@ export async function POST(
         return NextResponse.json({ run }, { status: 201 });
       }
 
-      const run = await cloudSqlLibraryRepository.getRun(user.id, runId);
+      // Opening reads a shared repository's paper too (shared-repositories.ts); copying above stays the reader's own.
+      const run = await cloudSqlLibraryRepository.getRun(await runDataOwner(user.id, runId), runId);
       if (!run) {
         return NextResponse.json({ error: "File not found." }, { status: 404 });
       }

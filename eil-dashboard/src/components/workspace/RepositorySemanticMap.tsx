@@ -229,7 +229,7 @@ export default function RepositorySemanticMapView({ projectId, projectName, requ
     if (!jobId) return;
     const timer = window.setInterval(async () => {
       try {
-        const response = await fetch(`/api/workspace/semantic-map/jobs/${encodeURIComponent(jobId)}`, { headers: requestHeaders });
+        const response = await fetch(`/api/workspace/semantic-map/jobs/${encodeURIComponent(jobId)}?projectId=${encodeURIComponent(projectId)}`, { headers: requestHeaders });
         const payload = await response.json() as { map?: RepositorySemanticMap; error?: string };
         if (!response.ok || !payload.map) throw new Error(payload.error ?? "Could not read map generation progress.");
         if (payload.map.status === "succeeded") {
@@ -253,7 +253,7 @@ export default function RepositorySemanticMapView({ projectId, projectName, requ
       }
     }, 2000);
     return () => window.clearInterval(timer);
-  }, [jobId, loadMap, requestHeaders]);
+  }, [jobId, loadMap, projectId, requestHeaders]);
 
   async function generate(force: boolean) {
     setGenerating(true);
