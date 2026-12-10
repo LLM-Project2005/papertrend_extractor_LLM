@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { dataOwnerFor } from "@/lib/shared-repositories";
 import { z } from "zod";
 import { getAuthenticatedUserFromRequest } from "@/lib/admin-auth";
 import { loadProjectTrends } from "@/lib/dashboard-data-server";
@@ -29,10 +30,12 @@ export async function POST(request: Request) {
 
   const { projectId } = parsed.data;
   try {
-    if (!(await projectBelongsTo(user.id, projectId))) {
+    // A shared repository's themes are grouped once, as its owner's, for every reader (shared-repositories.ts).
+    const ownerId = await dataOwnerFor(user.id, projectId);
+    if (!(await projectBelongsTo(ownerId, projectId))) {
       return NextResponse.json({ error: "Repository not found." }, { status: 404 });
     }
-    const outcome = await groupProjectThemes(user.id, projectId, () => loadProjectTrends(user.id, projectId));
+    const outcome = await groupProjectThemes(ownerId, projectId, () => loadProjectTrends(ownerId, projectId));
     return NextResponse.json(outcome);
   } catch (error) {
     console.error("topic_themes_request_failed", error instanceof Error ? error.message : String(error));

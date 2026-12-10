@@ -1750,3 +1750,32 @@ CREATE POLICY papertrend_owner_access ON public.paper_tables
 ALTER TABLE paper_category_assignments ALTER COLUMN created_at SET NOT NULL;
 ALTER TABLE paper_category_definitions ALTER COLUMN created_at SET NOT NULL;
 ALTER TABLE paper_retrieval_documents ALTER COLUMN project_id SET NOT NULL;
+
+-- From 20261209_shared_repositories.sql: a repository its owner, an admin,
+-- shares with every account (read-only for everyone else).
+ALTER TABLE public.workspace_projects
+  ADD COLUMN IF NOT EXISTS shared_with_all BOOLEAN NOT NULL DEFAULT false;
+CREATE INDEX IF NOT EXISTS idx_workspace_projects_shared
+  ON public.workspace_projects(id) WHERE shared_with_all;
+DROP POLICY IF EXISTS papertrend_shared_read ON public.workspace_projects;
+CREATE POLICY papertrend_shared_read ON public.workspace_projects
+  FOR SELECT USING (shared_with_all);
+
+-- Open invite codes (2026-12-10): a code for a closed group may be used by any
+-- number of its members. The app's own form still makes codes of 1 to 50
+-- uses (invite-codes.ts); this only lets the database hold a larger one, made
+-- by the team in Cloud SQL Studio. A use is still counted and a code can still
+-- be revoked or expire.
+--
+-- No row changes.
+
+BEGIN;
+
+ALTER TABLE public.invite_codes DROP CONSTRAINT IF EXISTS invite_codes_max_uses_check;
+ALTER TABLE public.invite_codes
+  ADD CONSTRAINT invite_codes_max_uses_check CHECK (max_uses BETWEEN 1 AND 1000000);
+
+INSERT INTO public.schema_migrations (name) VALUES ('20261210_open_invite_codes.sql')
+ON CONFLICT (name) DO NOTHING;
+
+COMMIT;

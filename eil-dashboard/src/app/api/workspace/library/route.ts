@@ -3,6 +3,7 @@ import { getAuthenticatedUserFromRequest } from "@/lib/admin-auth";
 import { cloudSqlLibraryRepository } from "@/lib/cloudsql/library-repository";
 import { getDatabaseProvider } from "@/lib/server-env";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
+import { resolveRepositoryAccess, sharedRunForReader } from "@/lib/shared-repositories";
 
 export const runtime = "nodejs";
 
@@ -31,13 +32,17 @@ export async function GET(request: Request) {
     const to = from + limit - 1;
 
     if (getDatabaseProvider() === "cloud-sql") {
-      const runs = await cloudSqlLibraryRepository.listRuns(user.id, {
+      // A repository shared with everyone lists its owner's papers, without
+      // the owner's trash or id (shared-repositories.ts).
+      const access = await resolveRepositoryAccess(user.id, projectId);
+      const listed = await cloudSqlLibraryRepository.listRuns(access.dataOwnerId, {
         projectId,
-        includeTrashed,
+        includeTrashed: includeTrashed && access.canEdit,
         logsOnly: logMode,
         limit,
         offset: from,
       });
+      const runs = access.canEdit ? listed : listed.map(sharedRunForReader);
 
       return NextResponse.json({
         runs,

@@ -50,6 +50,7 @@ import { isDatedYear } from "@/lib/dated-year";
 import { hasUsableAnalysis } from "@/lib/usable-analysis";
 import { useTabTitleRepository } from "@/components/workspace/WorkspaceTabTitle";
 import PdfDropTarget from "@/components/workspace/PdfDropTarget";
+import SharedRepositoryNote from "@/components/workspace/SharedRepositoryNote";
 import { readRecentPapers, type RecentPaper } from "@/lib/recent-papers";
 import type { WorkspaceThreadSummary } from "@/types/research";
 
@@ -384,6 +385,10 @@ export default function WorkspaceHomeClient() {
     clearAnalysisSession,
   } = useWorkspaceProfile();
   useTabTitleRepository(currentProject?.name);
+  // Someone else's repository shared with everyone: read and asked about, never added to (shared-repositories.ts).
+  const readOnly = currentProject?.can_edit === false;
+  const readOnlyRef = useRef(readOnly);
+  readOnlyRef.current = readOnly;
   // Continue where you left off: the last chat (read once) and the last paper
   // opened in this repository (kept in this browser).
   const [lastChat, setLastChat] = useState<WorkspaceThreadSummary | null>(null);
@@ -565,7 +570,7 @@ export default function WorkspaceHomeClient() {
     }
 
     const searchParams = new URLSearchParams(window.location.search);
-    if (searchParams.get("analyze") === "1") {
+    if (searchParams.get("analyze") === "1" && !readOnlyRef.current) {
       setShowAnalyzeModal(true);
     }
   }, []);
@@ -671,8 +676,11 @@ export default function WorkspaceHomeClient() {
           </h1>
           <p className="mt-3 max-w-2xl text-[15px] leading-7 text-body">
             {currentProject?.description?.trim() ||
-              "Add papers, follow their analysis here, then explore the results on the Dashboard or ask about them in Chat."}
+              (readOnly
+                ? "Shared with every Papertrend account: explore its papers on the Dashboard or ask about them in Chat."
+                : "Add papers, follow their analysis here, then explore the results on the Dashboard or ask about them in Chat.")}
           </p>
+          {readOnly ? <SharedRepositoryNote className="mt-3" /> : null}
           <dl className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2">
             <Fact value={summary.paperCount.toLocaleString()} label={plural(summary.paperCount, "paper")} loading={statsLoading} />
             <Fact value={summary.topicCount.toLocaleString()} label={plural(summary.topicCount, "topic")} loading={statsLoading} />
@@ -684,6 +692,7 @@ export default function WorkspaceHomeClient() {
         </div>
 
         <div className="flex flex-wrap gap-2">
+          {readOnly ? null : (
           <button
             type="button"
             onClick={() => setShowAnalyzeModal(true)}
@@ -692,7 +701,8 @@ export default function WorkspaceHomeClient() {
             <UploadIcon className="h-4 w-4" />
             <span>Add papers</span>
           </button>
-          <Link href="/workspace/dashboard" className={buttonClass("secondary", "lg")}>
+          )}
+          <Link href="/workspace/dashboard" className={buttonClass(readOnly ? "primary" : "secondary", "lg")}>
             <ChartIcon className="h-4 w-4" />
             <span>Open dashboard</span>
           </Link>
@@ -748,7 +758,7 @@ export default function WorkspaceHomeClient() {
         </Notice>
       ) : null}
 
-      {isEmpty ? (
+      {isEmpty && !readOnly ? (
         <GettingStarted onAdd={() => setShowAnalyzeModal(true)} />
       ) : (
         <>
@@ -883,6 +893,8 @@ export default function WorkspaceHomeClient() {
                 ) : (
                   <div className="py-8 text-center">
                     <p className="text-sm font-medium text-ink">No papers yet</p>
+                    {readOnly ? null : (
+                      <>
                     <p className="mt-1 text-sm text-mute">
                       Add PDFs and each one shows here while it is analyzed.
                     </p>
@@ -894,6 +906,8 @@ export default function WorkspaceHomeClient() {
                       <UploadIcon className="h-4 w-4" />
                       <span>Add papers</span>
                     </button>
+                      </>
+                    )}
                   </div>
                 )}
               </div>
@@ -913,7 +927,8 @@ export default function WorkspaceHomeClient() {
       />
       <PdfDropTarget
         repositoryName={currentProject?.name}
-        disabled={showAnalyzeModal}
+        // Nothing drops into a repository shared with everyone by someone else.
+        disabled={showAnalyzeModal || currentProject?.can_edit === false}
         onFiles={(files) => {
           setDroppedFiles(files);
           setShowAnalyzeModal(true);

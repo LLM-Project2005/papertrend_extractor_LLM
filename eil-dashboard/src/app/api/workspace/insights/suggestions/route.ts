@@ -1,5 +1,6 @@
 import { createHash } from "crypto";
 import { NextResponse } from "next/server";
+import { dataOwnerFor } from "@/lib/shared-repositories";
 import { z } from "zod";
 import { getAuthenticatedUserFromRequest } from "@/lib/admin-auth";
 import { withAiTokenUsageTracking } from "@/lib/ai-token-usage";
@@ -48,7 +49,8 @@ export async function POST(request: Request) {
 
   let built;
   try {
-    built = await buildInsightsForRequest({ ownerUserId: user.id, ...selection });
+    // A shared repository is read as its owner's (shared-repositories.ts).
+    built = await buildInsightsForRequest({ ownerUserId: await dataOwnerFor(user.id, body.projectId), ...selection });
   } catch (error) {
     console.error("insights_suggestions_build_failed", { message: error instanceof Error ? error.message : "unknown_error" });
     return NextResponse.json({ error: "The papers could not be read just now." }, { status: 503 });

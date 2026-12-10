@@ -406,17 +406,19 @@ class CloudSqlChatRepository implements ChatRepository {
             thread_id, owner_user_id, folder_id, role, message_kind,
             content, citations, metadata, updated_at
           )
-          SELECT $1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, now()
+          -- A folder that is not the reader's own (one in a repository
+          -- shared with everyone, shared-repositories.ts) is not kept on the
+          -- message; the message is, with its scope in the metadata.
+          SELECT $1, $2,
+            CASE WHEN EXISTS (
+              SELECT 1 FROM public.research_folders
+              WHERE id = $3::uuid AND owner_user_id = $2
+            ) THEN $3::uuid ELSE NULL END,
+            $4, $5, $6, $7::jsonb, $8::jsonb, now()
           WHERE EXISTS (
             SELECT 1 FROM public.workspace_threads
             WHERE id = $1 AND owner_user_id = $2
           )
-            AND (
-              $3::uuid IS NULL OR EXISTS (
-                SELECT 1 FROM public.research_folders
-                WHERE id = $3::uuid AND owner_user_id = $2
-              )
-            )
           RETURNING *
         `,
         [

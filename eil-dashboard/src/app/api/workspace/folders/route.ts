@@ -1,8 +1,16 @@
 import { NextResponse } from "next/server";
 import { getAuthenticatedUserFromRequest } from "@/lib/admin-auth";
 import { getWorkspaceRepository } from "@/lib/workspace-repository";
+import { listSharedRepositories, resolveRepositoryAccess } from "@/lib/shared-repositories";
 
 export const runtime = "nodejs";
+
+/** A shared repository's folder, as a reader sees it: not the owner's id. */
+function withoutOwner<T extends { owner_user_id?: unknown }>(folder: T): Omit<T, "owner_user_id"> {
+  const { owner_user_id: _owner, ...rest } = folder;
+  void _owner;
+  return rest;
+}
 
 export async function GET(request: Request) {
   const user = await getAuthenticatedUserFromRequest(request);
@@ -13,8 +21,22 @@ export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const projectId = searchParams.get("projectId");
-    const folders = await getWorkspaceRepository().listFolders(user.id, projectId);
-    return NextResponse.json({ folders });
+    const repository = getWorkspaceRepository();
+    if (projectId) {
+      const access = await resolveRepositoryAccess(user.id, projectId);
+      const folders = await repository.listFolders(access.dataOwnerId, projectId);
+      return NextResponse.json({ folders: access.canEdit ? folders : folders.map(withoutOwner) });
+    }
+    // Every folder the reader can open: their own, and those of the
+    // repositories shared with everyone (shared-repositories.ts).
+    const own = await repository.listFolders(user.id, null);
+    const shared = await listSharedRepositories().catch(() => []);
+    const sharedFolders = await Promise.all(
+      shared
+        .filter((item) => item.ownerUserId !== user.id)
+        .map(async (item) => (await repository.listFolders(item.ownerUserId, item.id)).map(withoutOwner))
+    );
+    return NextResponse.json({ folders: [...own, ...sharedFolders.flat()] });
   } catch (error) {
     return NextResponse.json(
       {

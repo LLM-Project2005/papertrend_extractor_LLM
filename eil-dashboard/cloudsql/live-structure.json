@@ -558,6 +558,7 @@
    "name": "text not null",
    "organization_id": "uuid not null",
    "owner_user_id": "uuid not null",
+   "shared_with_all": "bool not null",
    "updated_at": "timestamptz"
   },
   "workspace_threads": {
@@ -676,6 +677,7 @@
   "idx_workspace_projects_analysis_profile_hash",
   "idx_workspace_projects_organization_id",
   "idx_workspace_projects_owner_user_id",
+  "idx_workspace_projects_shared",
   "idx_workspace_threads_folder_id",
   "idx_workspace_threads_owner_updated",
   "idx_workspace_threads_owner_user_id",

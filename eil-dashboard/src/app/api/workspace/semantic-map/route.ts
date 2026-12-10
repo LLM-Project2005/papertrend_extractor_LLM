@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { dataOwnerFor, resolveRepositoryAccess } from "@/lib/shared-repositories";
 import { z } from "zod";
 import { getAuthenticatedUserFromRequest } from "@/lib/admin-auth";
 import { getDatabaseProvider } from "@/lib/server-env";
@@ -52,9 +53,11 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "A valid repository ID is required." }, { status: 400 });
   }
   try {
+    // A shared repository's map is its owner's, one for every reader (shared-repositories.ts).
+    const ownerId = await dataOwnerFor(user.id, projectId);
     const [map, coverage] = await Promise.all([
-      getSemanticMap(user.id, projectId),
-      loadSemanticMapCoverage(user.id, projectId),
+      getSemanticMap(ownerId, projectId),
+      loadSemanticMapCoverage(ownerId, projectId),
     ]);
     return NextResponse.json({ map, eligiblePapers: coverage.eligiblePapers, coverage });
   } catch (error) {
@@ -72,24 +75,30 @@ export async function POST(request: Request) {
   const parsed = GenerateSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "A valid repository ID is required." }, { status: 400 });
   try {
-    const papers = await loadSemanticPaperDocuments(user.id, parsed.data.projectId);
+    // A reader of a shared repository can have its missing or out-of-date map
+    // built, as the owner's and for everyone; only the owner rebuilds a
+    // current one (shared-repositories.ts).
+    const access = await resolveRepositoryAccess(user.id, parsed.data.projectId);
+    const ownerId = access.dataOwnerId;
+    const force = access.canEdit && Boolean(parsed.data.force);
+    const papers = await loadSemanticPaperDocuments(ownerId, parsed.data.projectId);
     if (papers.length === 0) {
       return NextResponse.json({ error: "Analyze at least one paper before generating a semantic map." }, { status: 409 });
     }
     const sourceHash = semanticSourceHash(papers);
-    const existing = await getSemanticMap(user.id, parsed.data.projectId);
-    if (!parsed.data.force && existing?.status === "succeeded" && !existing.stale) {
+    const existing = await getSemanticMap(ownerId, parsed.data.projectId);
+    if (!force && existing?.status === "succeeded" && !existing.stale) {
       return NextResponse.json({ map: existing, reused: true });
     }
-    const mapId = await createSemanticMapJob(user.id, parsed.data.projectId, sourceHash, papers.length);
+    const mapId = await createSemanticMapJob(ownerId, parsed.data.projectId, sourceHash, papers.length);
     if (process.env.SEMANTIC_MAP_INLINE_JOBS === "true") {
-      await processSemanticMapJob(user.id, mapId);
+      await processSemanticMapJob(ownerId, mapId);
       return NextResponse.json({ mapId, queued: false }, { status: 201 });
     }
     const callbackBaseUrl = getPublicRequestOrigin(request);
-    const queued = await enqueueSemanticMapJob(mapId, user.id, callbackBaseUrl);
+    const queued = await enqueueSemanticMapJob(mapId, ownerId, callbackBaseUrl);
     if (!queued) {
-      await failSemanticMap(user.id, mapId, new Error("Cloud Tasks could not enqueue semantic map generation."));
+      await failSemanticMap(ownerId, mapId, new Error("Cloud Tasks could not enqueue semantic map generation."));
       return NextResponse.json({ error: "Map generation could not be queued. Try again shortly.", mapId }, { status: 503 });
     }
     return NextResponse.json({ mapId, queued: true }, { status: 202 });

@@ -55,6 +55,7 @@ import {
   type ChipTone,
 } from "@/components/ui/controls";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
+import SharedRepositoryNote from "@/components/workspace/SharedRepositoryNote";
 import TypeToConfirmDialog from "@/components/ui/TypeToConfirmDialog";
 import { friendlyAuthError, MIN_NEW_PASSWORD_LENGTH } from "@/lib/auth/auth-errors";
 import { AVATAR_DATA_URL_MAX, AVATAR_SIZE, AVATAR_SOURCE_MAX_BYTES, isDisplayableAvatar } from "@/lib/avatar";
@@ -878,6 +879,7 @@ function AppearanceSection() {
 function RepositorySection({ onDirtyChange }: { onDirtyChange: (dirty: boolean) => void }) {
   const router = useRouter();
   const { session } = useAuth();
+  const { isAdmin } = useAuth();
   const { currentProject, renameProject, refreshAllProjects, setSelectedProjectId } = useWorkspaceProfile();
   const [deleting, setDeleting] = useState(false);
   const [deleteBusy, setDeleteBusy] = useState(false);
@@ -942,6 +944,42 @@ function RepositorySection({ onDirtyChange }: { onDirtyChange: (dirty: boolean) 
     } catch {
       // Clipboard access can be refused; the ID stays selectable on screen.
     }
+  }
+
+  if (currentProject?.can_edit === false) {
+    // Someone else's repository shared with everyone (shared-repositories.ts):
+    // what it is, and nothing to change.
+    return (
+      <Section title="General" description="This repository is shared with every Papertrend account by its owner.">
+        <div className="pt-1" />
+        <SharedRepositoryNote className="pb-2" />
+        <Row label="Name">
+          <p className="flex min-h-9 items-center text-sm text-ink">{currentProject.name}</p>
+        </Row>
+        {currentProject.description?.trim() ? (
+          <Row label="Description">
+            <p className="text-sm leading-6 text-ink">{currentProject.description}</p>
+          </Row>
+        ) : null}
+        <Row label="Repository ID" hint="Quote this when you report a problem with this repository.">
+          <div className="flex min-w-0 items-center gap-2">
+            <code className="min-w-0 truncate rounded-md bg-subtle px-2 py-1.5 font-mono text-xs text-body">
+              {currentProject.id}
+            </code>
+            <button type="button" onClick={() => void copyId()} className={buttonClass("ghost", "sm", "flex-none")}>
+              {copied ? <CheckIcon className="h-3.5 w-3.5" /> : <CopyIcon className="h-3.5 w-3.5" />}
+              {copied ? "Copied" : "Copy"}
+            </button>
+          </div>
+        </Row>
+        <Row label="Other repositories" hint="Your own repositories keep their own papers, dashboard and chat.">
+          <Link href="/workspaces" className={buttonClass("secondary", "sm")}>
+            Switch or create a repository
+            <ArrowRightIcon className="h-3.5 w-3.5" />
+          </Link>
+        </Row>
+      </Section>
+    );
   }
 
   if (!currentProject) {
@@ -1048,6 +1086,7 @@ function RepositorySection({ onDirtyChange }: { onDirtyChange: (dirty: boolean) 
           <ArrowRightIcon className="h-3.5 w-3.5" />
         </Link>
       </Row>
+      {isAdmin ? <SharingRow /> : null}
     </Section>
     <DangerZone>
       <Row
@@ -1087,6 +1126,83 @@ function RepositorySection({ onDirtyChange }: { onDirtyChange: (dirty: boolean) 
       />
     ) : null}
     </>
+  );
+}
+
+/**
+ * Admins only: share the open repository with every account, or stop
+ * (shared-repositories.ts). Everyone can then read it and ask about it; it
+ * stays this account's alone to change, and no paper is copied.
+ */
+function SharingRow() {
+  const { session } = useAuth();
+  const { currentProject, refreshAllProjects } = useWorkspaceProfile();
+  const [confirm, confirmDialog] = useConfirm();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!currentProject) return null;
+  const shared = currentProject.shared_with_all === true;
+
+  async function change(next: boolean) {
+    if (!currentProject || !session?.access_token) return;
+    const ok = await confirm(
+      next
+        ? {
+            title: `Share ${currentProject.name} with everyone?`,
+            body: "Every Papertrend account can then open it, read its papers and ask about them. Only you can add, change or delete anything in it. No paper is copied.",
+            confirmLabel: "Share with everyone",
+          }
+        : {
+            title: `Stop sharing ${currentProject.name}?`,
+            body: "Other accounts can no longer open it. Their chats about it stay in their accounts, but can no longer read its papers.",
+            confirmLabel: "Stop sharing",
+            tone: "danger",
+          }
+    );
+    if (!ok) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const response = await fetch(`/api/workspace/projects/${encodeURIComponent(currentProject.id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` },
+        body: JSON.stringify({ sharedWithAll: next }),
+      });
+      const payload = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) throw new Error(payload.error ?? "The repository could not be shared right now. Try again.");
+      await refreshAllProjects().catch(() => undefined);
+    } catch (changeError) {
+      setError(changeError instanceof Error ? changeError.message : "The repository could not be shared right now. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Row
+      label="Shared with everyone"
+      hint="Every account can read it and ask about it; only you change it. Nothing is copied, so it takes no one else's storage."
+    >
+      <div className="flex flex-wrap items-center gap-3">
+        <span className={chipClass(shared ? "success" : "neutral")} data-testid="sharing-state">
+          {shared ? "Shared with everyone" : "Only you"}
+        </span>
+        <button
+          type="button"
+          disabled={busy || !session?.access_token}
+          onClick={() => void change(!shared)}
+          className={buttonClass("secondary", "sm")}
+        >
+          {busy ? "Saving…" : shared ? "Stop sharing" : "Share with everyone"}
+        </button>
+      </div>
+      {error ? (
+        <p className="mt-1.5 text-[13px] text-red-700 dark:text-red-300" role="alert">
+          {error}
+        </p>
+      ) : null}
+      {confirmDialog}
+    </Row>
   );
 }
 
@@ -1224,6 +1340,27 @@ function AnalysisSection({ onDirtyChange }: { onDirtyChange: (dirty: boolean) =>
   const jobPercent = reclassificationJob?.total_items
     ? Math.round((reclassificationJob.processed_items / reclassificationJob.total_items) * 100)
     : 2;
+
+  if (currentProject?.can_edit === false) {
+    // Someone else's repository shared with everyone: its profile is read here, and changed only by its owner.
+    return (
+      <Section
+        title="Analysis & classification"
+        description="How this shared repository's papers are sorted into research areas. Only its owner changes the profile."
+      >
+        <div className="pt-1" />
+        <SharedRepositoryNote className="pb-2" />
+        <Row label="Profile">
+          <p className="flex min-h-9 items-center text-sm text-ink">{savedProjectProfile.displayName}</p>
+        </Row>
+        <Row label="Papers classified">
+          <p className="flex min-h-9 items-center text-sm tabular-nums text-ink">
+            {classificationCoverage.classified.toLocaleString()} of {analyzedTotal.toLocaleString()}
+          </p>
+        </Row>
+      </Section>
+    );
+  }
 
   return (
     <div className="space-y-6">

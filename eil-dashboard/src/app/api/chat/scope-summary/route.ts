@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { dataOwnerFor } from "@/lib/shared-repositories";
 import { getAuthenticatedUserFromRequest } from "@/lib/admin-auth";
 import { loadRepositoryContext } from "@/lib/repository-chat";
 import { chatCorsPreflight, withChatCors } from "@/lib/chat-cors";
@@ -34,6 +35,7 @@ export async function GET(request: Request) {
   try {
     const context = await loadRepositoryContext({
       ownerUserId: user.id,
+      dataOwnerUserId: await dataOwnerFor(user.id, projectId),
       // No question is being asked; only the scope is being described.
       prompt: "",
       projectId: projectId ?? undefined,

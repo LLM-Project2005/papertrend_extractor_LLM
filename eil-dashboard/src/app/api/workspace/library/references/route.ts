@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { dataOwnerFor, runDataOwner } from "@/lib/shared-repositories";
 import { z } from "zod";
 import { getAuthenticatedUserFromRequest } from "@/lib/admin-auth";
 import { withCloudSqlOwnerTransaction } from "@/lib/cloudsql/client";
@@ -39,7 +40,10 @@ export async function POST(request: Request) {
   }
   const selection = "runIds" in parsed.data ? { runIds: parsed.data.runIds } : { projectId: parsed.data.projectId };
   try {
-    const rows = await withCloudSqlOwnerTransaction(user.id, (client) => loadReferencePapers(client, user.id, selection));
+    // A shared repository's papers are read, and their lookups kept, as its owner's (shared-repositories.ts).
+    const ownerId =
+      "runIds" in selection ? await runDataOwner(user.id, selection.runIds?.[0] ?? "") : await dataOwnerFor(user.id, selection.projectId ?? null);
+    const rows = await withCloudSqlOwnerTransaction(ownerId, (client) => loadReferencePapers(client, ownerId, selection));
     if (rows.length === 0) {
       return NextResponse.json({ error: "None of these papers has finished its analysis yet." }, { status: 404 });
     }
@@ -50,7 +54,7 @@ export async function POST(request: Request) {
       deadlineMs: 40_000,
     });
     if (resolved.cacheWrites.length) {
-      await withCloudSqlOwnerTransaction(user.id, (client) => saveCitationCacheIn(client, user.id, resolved.cacheWrites)).catch((error) =>
+      await withCloudSqlOwnerTransaction(ownerId, (client) => saveCitationCacheIn(client, ownerId, resolved.cacheWrites)).catch((error) =>
         console.warn("Keeping reference lookups failed.", { message: error instanceof Error ? error.message : "unknown_error" })
       );
     }

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { dataOwnerFor } from "@/lib/shared-repositories";
 import { getAuthenticatedUserFromRequest } from "@/lib/admin-auth";
 import {
   createGeneralAnalysisProfile,
@@ -15,12 +16,15 @@ export async function GET(request: Request, context: { params: Promise<{ project
   const user = await getAuthenticatedUserFromRequest(request);
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!projectAnalysisProfilesEnabled() || getDatabaseProvider() !== "cloud-sql") return NextResponse.json({ error: "Repository profiles are not enabled." }, { status: 404 });
-  const project = await getWorkspaceRepository().getProject(user.id, (await context.params).projectId);
+  // A shared repository's profile is read as its owner's (shared-repositories.ts); changing it (PUT) stays the owner's.
+  const projectId = (await context.params).projectId;
+  const ownerId = await dataOwnerFor(user.id, projectId);
+  const project = await getWorkspaceRepository().getProject(ownerId, projectId);
   if (!project) return NextResponse.json({ error: "Repository not found." }, { status: 404 });
   const profile = project.analysis_profile
     ? sanitizeProjectAnalysisProfile(project.analysis_profile)
     : createGeneralAnalysisProfile();
-  const coverage = await getClassificationCoverage(user.id, project.id);
+  const coverage = await getClassificationCoverage(ownerId, project.id);
   return NextResponse.json({ profile, projectId: project.id, coverage });
 }
 
