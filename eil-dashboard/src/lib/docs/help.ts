@@ -187,7 +187,7 @@ export const helpCategory: DocsCategoryBase = {
           title: "Places",
           body: [],
           definitions: [
-            { term: "Repository", detail: "A private collection of papers with its own analysis profile, Home, Dashboard and Chat. A repository cannot be deleted yet." },
+            { term: "Repository", detail: "A private collection of papers with its own analysis profile, Home, Dashboard and Chat. Its owner can delete it in Settings > General." },
             { term: "Repositories", detail: "The page listing your repositories, where you open, create and rename them." },
             { term: "Home", detail: "The open repository's front page: counts, a box to ask about the papers, the top topics and keywords, recent papers and analysis progress." },
             { term: "Library", detail: "Every paper in every repository you own, with each paper's status, Trash, renaming, favorites, moving and analyzing again, one paper at a time or several ticked together." },
