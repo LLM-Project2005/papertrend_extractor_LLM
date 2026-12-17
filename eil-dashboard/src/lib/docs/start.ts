@@ -148,8 +148,8 @@ export const startCategory: DocsCategoryBase = {
           ],
           callout: {
             tone: "warning",
-            title: "Repositories cannot be deleted",
-            body: "There is no way to delete or archive a repository, so choose names you are happy to keep. A repository with no papers takes no space in your 50-paper allowance.",
+            title: "Deleting a repository cannot be undone",
+            body: "**Settings > General**, **Danger zone**, **Delete repository...** removes a repository with its papers, PDFs, analysis, Tables and maps; your chats stay. There is no archive, so check the name before you confirm. A repository with no papers takes no space in your 50-paper allowance.",
           },
         },
         {

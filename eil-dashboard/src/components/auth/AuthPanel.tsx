@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { MIN_NEW_PASSWORD_LENGTH, friendlyAuthError } from "@/lib/auth/auth-errors";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { MIN_NEW_PASSWORD_LENGTH, authErrorCode as errorCodeOf, friendlyAuthError } from "@/lib/auth/auth-errors";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { EyeIcon, EyeSlashIcon, GoogleIcon, SpinnerIcon, UserIcon } from "@/components/ui/Icons";
 import { buttonClass, fieldClass, labelClass } from "@/components/ui/controls";
@@ -106,15 +106,47 @@ export default function AuthPanel({
     }
   }, [confirmEmailVerified]);
 
+  // Each step opens ready. A click on the step before it (Google, or the
+  // invite code) used to leave this step's button spinning until a reload.
+  const step = user ? "signed-in" : inviteRequired ? "invite" : awaitingConfirmation ? "confirm" : "sign-in";
+  useEffect(() => setBusy(false), [step]);
+
+  // Firebase reports a closed Google window about eight seconds after it
+  // closes. When the reader is back on this page and the sign-in has not
+  // finished a moment later, the button is ready again; a second click
+  // replaces the first window.
+  const providerAttempt = useRef(0);
+  const RETURN_GRACE_MS = 1500;
+
   async function handleProviderSignIn(
     provider: (typeof OAUTH_OPTIONS)[number]["provider"]
   ) {
+    const attempt = ++providerAttempt.current;
+    let released = false;
+    let graceTimer: number | undefined;
+    const onReturn = () => {
+      if (document.visibilityState === "hidden") return;
+      window.clearTimeout(graceTimer);
+      graceTimer = window.setTimeout(() => {
+        if (providerAttempt.current !== attempt) return;
+        released = true;
+        setBusy(false);
+      }, RETURN_GRACE_MS);
+    };
+    window.addEventListener("focus", onReturn);
+    document.addEventListener("visibilitychange", onReturn);
     setBusy(true);
     setError(null);
 
     try {
       await signInWithProvider(provider);
+      if (providerAttempt.current === attempt) setBusy(false);
     } catch (signInError) {
+      // A newer click owns the page now, or the reader already has the
+      // button back after closing the window: nothing more to say.
+      if (providerAttempt.current !== attempt) return;
+      const code = errorCodeOf(signInError);
+      if (released && (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request")) return;
       const message =
         signInError instanceof Error ? signInError.message : "Sign-in failed.";
       setError(
@@ -123,6 +155,10 @@ export default function AuthPanel({
           : friendlyAuthError(signInError, "Sign-in failed. Try again.")
       );
       setBusy(false);
+    } finally {
+      window.clearTimeout(graceTimer);
+      window.removeEventListener("focus", onReturn);
+      document.removeEventListener("visibilitychange", onReturn);
     }
   }
 
