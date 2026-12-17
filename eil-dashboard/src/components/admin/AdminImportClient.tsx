@@ -1924,7 +1924,9 @@ export default function AdminImportClient() {
               {showTrash
                 ? "Review files moved out of repositories and restore them when needed."
                 : libraryProject
-                  ? `Browse and manage every paper inside ${libraryProject.name}.`
+                  ? libraryReadOnly
+                    ? `Browse and read every paper inside ${libraryProject.name}. It is shared to read.`
+                    : `Browse and manage every paper inside ${libraryProject.name}.`
                   : "Open a repository to browse its research papers."}
             </p>
           </div>
